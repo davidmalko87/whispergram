@@ -1945,17 +1945,33 @@ def test_cache_that_cannot_be_read_is_not_overwritten(tmp_path, monkeypatch, cap
 @pytest.fixture
 def fake_whisper(monkeypatch):
     """A stand-in ``faster_whisper`` package. ``opened`` lists every WhisperModel that was asked
-    for, ``error(device, compute)`` may return the exception such an attempt raises."""
+    for, ``error(device, compute)`` may return the exception such an attempt raises. ``heard`` lists
+    what the models had to transcribe, ``gpu_error`` is what a CUDA model raises when it starts."""
     pkg = types.ModuleType("faster_whisper")
     pkg.opened, pkg.batches, pkg.error = [], [], lambda device, compute: None
+    pkg.heard, pkg.gpu_error = [], None
 
     class WhisperModel(_ScriptedModel):
         def __init__(self, name, device="auto", compute_type="default"):
             super().__init__()
+            self.device = device
             pkg.opened.append((name, device, compute_type))
             error = pkg.error(device, compute_type)
             if error is not None:
                 raise error
+
+        def transcribe(self, audio, **kw):
+            return self._segments(audio, kw), None
+
+        def _segments(self, audio, options):
+            """Lazy like the real ones: the model only runs while they are read."""
+            pkg.heard.append((self.device, audio, options))
+            if self.device == "cuda" and pkg.gpu_error is not None:
+                if len(pkg.heard) > 1:
+                    pytest.fail("the failed CUDA model was used again: the real one hangs there")
+                raise pkg.gpu_error
+            if isinstance(audio, str):
+                yield from super().transcribe(audio, **options)[0]
 
     class BatchedInferencePipeline:
         def __init__(self, model):
@@ -1970,6 +1986,9 @@ def fake_whisper(monkeypatch):
     pkg.WhisperModel, pkg.BatchedInferencePipeline = WhisperModel, BatchedInferencePipeline
     monkeypatch.setitem(sys.modules, "faster_whisper", pkg)
     monkeypatch.setitem(sys.modules, "faster_whisper.tokenizer", tokenizer)
+    monkeypatch.setitem(sys.modules, "numpy", types.SimpleNamespace(       # comes with the real one
+        zeros=lambda size, dtype: [0.0] * size))
+    monkeypatch.setitem(sys.modules, "torch", None)                        # not installed
     monkeypatch.setattr(whispergram, "_register_cuda_dll_dirs", lambda: None)
     monkeypatch.setattr(whispergram, "_gpu_free_mib", lambda: None)
     return pkg
@@ -2020,6 +2039,78 @@ def test_gpu_failure_falls_back_to_the_cpu(fake_whisper, capsys):
     assert whispergram.load_model("large-v3", "cuda") is not None
     assert fake_whisper.opened == [("large-v3", "cuda", "float16"), ("large-v3", "cpu", "int8")]
     assert "cuda failed (no GPU); falling back to CPU" in capsys.readouterr().out
+
+
+_NO_CUBLAS = "Library cublas64_12.dll is not found or cannot be loaded"
+
+
+def test_gpu_that_fails_at_the_first_note_falls_back_to_the_cpu(tmp_path, fake_whisper, capsys):
+    """CTranslate2 loads cuBLAS at the first transcription. Without it the model loads, the first
+    note fails and the second one hangs for good, so that must come out before the notes."""
+    fake_whisper.gpu_error = RuntimeError(_NO_CUBLAS)
+    chat = _voice_chat(tmp_path / "chat")
+    assert main([str(chat), "--no-describe"]) == 0
+    assert _merged(chat) == [f"[2026-06-20 10:0{i}] Alex (voice 5s): text of a{i}.ogg"
+                             for i in (1, 2, 3)]
+    assert fake_whisper.opened == [("large-v3", "cuda", "float16"), ("large-v3", "cpu", "int8")]
+    out = capsys.readouterr().out
+    assert f"cuda failed ({_NO_CUBLAS}); falling back to CPU" in out
+    assert "pip install nvidia-cublas-cu12 nvidia-cudnn-cu12" in out
+    assert "whispergram --setup-cuda-windows" in out       # the wheels alone are not found
+    assert re.findall("^Model: .*", out, re.M) == ["Model: large-v3 on cpu (int8)"]
+
+
+@pytest.mark.parametrize("error", [
+    "CUDA failed with error out of memory",
+    "Library libcublas.so.12 is not found or cannot be loaded",   # Linux: the hint is for Windows
+])
+def test_other_gpu_errors_give_no_install_hint(fake_whisper, capsys, error):
+    fake_whisper.gpu_error = RuntimeError(error)
+    assert whispergram.load_model("large-v3", "cuda").device == "cpu"
+    out = capsys.readouterr().out
+    assert f"cuda failed ({error}); falling back to CPU" in out and "pip install" not in out
+
+
+def test_working_gpu_is_kept_after_a_short_try(fake_whisper, capsys):
+    """The try must stay cheap: well below a second of audio, and a single token, because Whisper
+    invents whole sentences for silence."""
+    assert whispergram.load_model("large-v3", "cuda").device == "cuda"
+    assert fake_whisper.opened == [("large-v3", "cuda", "float16")]
+    [(device, audio, options)] = fake_whisper.heard
+    assert device == "cuda" and 0 < len(audio) < 16000 and options["max_new_tokens"] == 1
+    assert capsys.readouterr().out.splitlines() == ["Model: large-v3 on cuda (float16)"]
+
+
+@pytest.mark.parametrize("torch, gpu_error", [
+    ("import faster_whisper\nfaster_whisper.gpu_error = None", RuntimeError(_NO_CUBLAS)),
+    ("raise OSError(127, 'cuDNN clash')", None),           # as with the DLLs of the NVIDIA wheels
+])
+def test_torch_is_imported_before_the_gpu_is_tried(tmp_path, monkeypatch, fake_whisper, torch,
+                                                   gpu_error):
+    """A CUDA build of torch loads its own cuBLAS when it is imported. The describer does that after
+    the model is loaded and before the first note, so the try must not come earlier than that."""
+    fake_whisper.gpu_error = gpu_error
+    (tmp_path / "torch.py").write_text(torch)
+    monkeypatch.syspath_prepend(tmp_path)
+    del sys.modules["torch"]
+    assert whispergram.load_model("large-v3", "cuda").device == "cuda"
+
+
+def test_torch_is_not_imported_if_cublas_is_there_already(tmp_path, monkeypatch, fake_whisper):
+    """After --setup-cuda-windows CTranslate2 has it, and importing torch takes seconds."""
+    assert whispergram._cublas_is_loaded() is False
+    monkeypatch.setattr(whispergram, "_cublas_is_loaded", lambda: True)
+    (tmp_path / "torch.py").write_text("import faster_whisper\nfaster_whisper.has_torch = True")
+    monkeypatch.syspath_prepend(tmp_path)
+    del sys.modules["torch"]
+    assert whispergram.load_model("large-v3", "cuda").device == "cuda"
+    assert not hasattr(fake_whisper, "has_torch")
+
+
+@pytest.mark.parametrize("compute", ["auto", "float32"])
+def test_cpu_model_is_not_tried(fake_whisper, compute):
+    assert whispergram.load_model("large-v3", "cpu", compute).device == "cpu"
+    assert fake_whisper.heard == []
 
 
 @pytest.mark.parametrize("device, attempts", [("cpu", 1), ("cuda", 2)])
@@ -2113,9 +2204,10 @@ def cuda_wheel(tmp_path, monkeypatch):
     dll.write_bytes(b"dll")
     target = tmp_path / "ctranslate2"
     target.mkdir()
-    fake = types.ModuleType("ctranslate2")
-    fake.__file__ = str(target / "__init__.py")
-    monkeypatch.setitem(sys.modules, "ctranslate2", fake)
+    # The real one loads every DLL in its folder, and Windows then refuses to replace those files.
+    (target / "__init__.py").write_text("raise AssertionError('imported, so its DLLs are locked')")
+    monkeypatch.delitem(sys.modules, "ctranslate2", raising=False)
+    monkeypatch.syspath_prepend(str(tmp_path))
     monkeypatch.setattr(site, "getsitepackages", lambda: [str(packages)])
     monkeypatch.setattr(site, "getusersitepackages", lambda: str(tmp_path / "nowhere"))
     return types.SimpleNamespace(dll=dll, target=target)

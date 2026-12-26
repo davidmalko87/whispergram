@@ -71,7 +71,7 @@ message exports** — no flag, the format is detected for you.
 | **Queue chats** | Transcribe many exports (Telegram and/or Instagram, mixed) in one command — models load once; `--out-dir` collects the results |
 | **Interactive menu (default)** | In a terminal, `whispergram` opens a picker of all your Telegram **and** Instagram chats — choose which to transcribe with a best-models preset, no flags to remember. `--no-menu` transcribes directly — and so does any action flag or a non-interactive/cron run when pointed at a single chat folder |
 | **Progress bar** | Live `done/total` + ETA per chat |
-| **Round-trip verified** | Rich synthetic exports run through the full pipeline and are diffed line-for-line; validated against real Telegram **and** Instagram exports (see below); 278 offline tests on the Python 3.9–3.14 CI matrix |
+| **Round-trip verified** | Rich synthetic exports run through the full pipeline and are diffed line-for-line; validated against real Telegram **and** Instagram exports (see below); 287 offline tests on the Python 3.9–3.14 CI matrix |
 
 ---
 
@@ -219,7 +219,7 @@ You get a picker like this:
 
 ```
 ==================================================
-  whispergram v1.6.3
+  whispergram v1.6.4
   Local, offline Telegram & Instagram transcriber
   by David Malko - github.com/davidmalko87/whispergram
 ==================================================
@@ -277,6 +277,8 @@ whispergram "your_instagram_activity/messages/inbox/alex_17842…" --out-dir "C:
 ### Best quality (use your GPU)
 
 Audio and video already use the most accurate model — Whisper **large-v3** — on your GPU by default.
+On Windows a plain install lacks NVIDIA's CUDA libraries, so there Whisper runs on the CPU until you
+have done the [GPU setup](#gpu-cuda-setup).
 For the best **photo, sticker and GIF** captions, just install the HQ extra — it's then used
 **automatically, no flag** — and, for speed, put torch on your GPU:
 
@@ -485,7 +487,7 @@ whispergram --out result.md                       # custom output path
 | `--sort` | `voice` | menu order: `voice`, `messages`, `recent` (last message), or `name` |
 | `--device` | `cuda` | `cuda` or `cpu`; auto-falls back to CPU if the GPU fails |
 | `--model` | `large-v3` | try `large-v3-turbo` or `medium` if CPU is slow |
-| `--compute-type` | `auto` | `auto`, `float16`, `int8_float16`, `int8`, `float32` or another CTranslate2 type. `auto` = int8 on CPU, float16 on GPU (auto **int8_float16 on low-VRAM GPUs** so large-v3 fits). Use `int8_float16` if a GPU run hangs at `0%` on a ≤4 GB card |
+| `--compute-type` | `auto` | `auto`, `float16`, `int8_float16`, `int8`, `float32` or another CTranslate2 type. `auto` = int8 on CPU, float16 on GPU (auto **int8_float16 on low-VRAM GPUs** so large-v3 fits). Use `int8_float16` if a GPU run hangs on a ≤4 GB card |
 | `--lang` | auto | force a code like `uk`, `ru`, `en` if auto-detect mislabels; an unknown code (`ua` instead of `uk`) is refused before the model loads |
 | `--batch-size` | 0 | `N`>1 batches segments for a big **GPU** speedup; 0 = sequential (best quality) |
 | `--out` | `merged_chat.md` | output file for a **single** folder (mutually exclusive with `--out-dir`) |
@@ -513,25 +515,28 @@ whispergram --out result.md                       # custom output path
 `cuda failed (…); falling back to CPU` line and carries on. Pass `--device cpu --model large-v3-turbo`
 to skip that and go faster.
 
-**Windows** — the common pitfall is `RuntimeError: Library cublas64_12.dll is not found`:
+**Windows:** `pip install whispergram` does not bring NVIDIA's CUDA libraries. Without them the run
+prints `cuda failed (Library cublas64_12.dll is not found or cannot be loaded); falling back to CPU`
+and transcribes on the CPU. To use the GPU:
 
 1. Install the CUDA runtime wheels (no full CUDA Toolkit needed):
    ```bash
    pip install nvidia-cublas-cu12 nvidia-cudnn-cu12
-   pip install -U "ctranslate2>=4.5"
+   # installed with pipx: pipx inject whispergram nvidia-cublas-cu12 nvidia-cudnn-cu12
    ```
-2. If it *still* can't find the DLL, copy them next to CTranslate2 (the reliable fix):
+2. Copy their DLLs next to CTranslate2, which does not find them inside the wheels:
    ```bash
    whispergram --setup-cuda-windows     # from a clone: python whispergram.py --setup-cuda-windows
    ```
-3. Or skip the GPU entirely: `--device cpu --model large-v3-turbo`.
+
+To skip the GPU entirely, use `--device cpu --model large-v3-turbo`.
 
 > CTranslate2 loads cuBLAS/cuDNN lazily in native code that ignores `os.add_dll_directory`,
 > which is why placing the DLLs inside the package dir is the dependable solution.
 
-**Low-VRAM GPUs (≤ 4 GB) — a run that hangs at `0%`.** `large-v3` in float16 (~3 GB weights plus
-cuDNN 9 workspace) can fail to fit a 4 GB card, and CTranslate2 then **hangs** at
-`Model: large-v3 on cuda (float16)` / `0%` instead of erroring. whispergram handles this
+**Low-VRAM GPUs (≤ 4 GB): a run that hangs at the start.** `large-v3` in float16 (~3 GB weights plus
+cuDNN 9 workspace) can fail to fit a 4 GB card, and CTranslate2 then **hangs** instead of erroring,
+before the line `Model: large-v3 on cuda (float16)` appears. whispergram handles this
 automatically: on a GPU with little free VRAM it loads **`int8_float16`** (~1.6 GB, near-identical
 quality) and prints a one-line note, so `large-v3` fits and runs on the GPU. Force it any time with
 `--compute-type int8_float16` (or `--compute-type float16` to opt out). This is why the default
@@ -557,8 +562,6 @@ whispergram auto-detects CUDA and moves the caption model to the GPU — no flag
 >   slower captions.
 > - **Captions on GPU + Whisper on CPU**: `pip uninstall nvidia-cudnn-cu12 nvidia-cublas-cu12`,
 >   install a CUDA torch, and run with `--device cpu`. Fast captions, slower audio.
->
-> whispergram prints this guidance if it hits the conflict.
 
 **Both on the GPU — two passes (fastest for big batches).** Because runs are resumable, you can do
 each heavy step on the GPU in turn without the two libraries ever colliding:
@@ -687,7 +690,7 @@ whispergram/
 │
 └── tests/
     ├── __init__.py
-    ├── test_whispergram.py    # 278 offline tests — no model download or GPU required
+    ├── test_whispergram.py    # 287 offline tests — no model download or GPU required
     └── fixtures/
         └── sample_export/
             └── result.json    # synthetic export (safe to commit; used by tests + CI)
@@ -719,7 +722,7 @@ sensitive as the audio. Two rules:
 
 - Python **3.9+**
 - [`faster-whisper`](https://pypi.org/project/faster-whisper/) >= 1.1 and `tqdm` — installed automatically by `pip install whispergram` (from a clone: `pip install -r requirements.txt`). No system ffmpeg is needed; faster-whisper decodes audio with PyAV's bundled FFmpeg
-- For NVIDIA GPU on Windows: `nvidia-cublas-cu12`, `nvidia-cudnn-cu12`, `ctranslate2>=4.5`
+- For NVIDIA GPU on Windows: `nvidia-cublas-cu12` and `nvidia-cudnn-cu12`, then `whispergram --setup-cuda-windows` (see [GPU setup](#gpu-cuda-setup))
 - For `--ocr` (optional): the [Tesseract](https://github.com/tesseract-ocr/tesseract) binary on your PATH (with language packs, e.g. `ukr`, `rus`) plus `pip install "whispergram[ocr]"`
 - For photo descriptions (optional): `pip install "whispergram[describe]"` (transformers + torch — prebuilt wheels, no compiler; uses your GPU if present). Captioning is then automatic; the ~1.9 GB BLIP-large model downloads once on the first photo, then runs locally from the cache. Use `--describe-model Salesforce/blip-image-captioning-base` for a lighter model, or `--no-describe` to turn it off
 - For high-quality captions + sticker/GIF describe (optional): `pip install "whispergram[describe-hq]"` (adds `torchvision`); it's then used automatically (`--describe-hq` only forces it). Uses Qwen2-VL (~4.4 GB, slow on CPU / fast on GPU)

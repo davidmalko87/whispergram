@@ -28,7 +28,7 @@ import sys
 from collections import Counter
 from typing import Callable, Iterable, List, Optional, Tuple
 
-__version__ = "1.6.3"
+__version__ = "1.6.4"
 
 # Telegram media types whose audio we can transcribe, mapped to their display label.
 _KIND_LABEL = {
@@ -694,6 +694,10 @@ def _register_cuda_dll_dirs() -> None:
                     pass
 
 
+_CUDA_WHEELS = ("pip install nvidia-cublas-cu12 nvidia-cudnn-cu12 (installed with pipx: "
+                "pipx inject whispergram nvidia-cublas-cu12 nvidia-cudnn-cu12)")
+
+
 def _setup_cuda_windows() -> int:
     """Copy pip-installed CUDA DLLs next to CTranslate2's binary - the reliable Windows fix.
 
@@ -701,16 +705,18 @@ def _setup_cuda_windows() -> int:
     so the surest fix is to place the DLLs inside the package dir (always searched first).
     Returns the exit code: 0 only when every DLL that was found has been copied.
     """
+    import importlib.util
     import shutil
     import site
 
-    try:
-        import ctranslate2
-    except Exception as exc:  # not installed, or its own DLLs do not load
-        print(f"Cannot import ctranslate2, the package the CUDA DLLs are copied into: {exc}")
+    # Not imported: ctranslate2 loads every DLL in its folder, and Windows then refuses to replace
+    # those files, so the command reported a failure although it had worked.
+    package = importlib.util.find_spec("ctranslate2")
+    if package is None or not package.origin:
+        print("ctranslate2, the package the CUDA DLLs are copied into, is not installed.")
         return 1
 
-    ct_dir = os.path.dirname(ctranslate2.__file__)
+    ct_dir = os.path.dirname(package.origin)
     roots = site.getsitepackages()
     try:
         roots.append(site.getusersitepackages())
@@ -731,7 +737,7 @@ def _setup_cuda_windows() -> int:
               "write to that folder, then try again.")
     elif not copied:
         print("No CUDA DLLs found next to this Python. Install them first (Windows only), then try "
-              "again:\n  pip install nvidia-cublas-cu12 nvidia-cudnn-cu12")
+              f"again:\n  {_CUDA_WHEELS}")
     else:
         print("Now run the script normally with --device cuda.")
     return 0 if copied and not failed else 1
@@ -808,6 +814,39 @@ def _check_lang(lang: Optional[str]) -> Optional[str]:
     return lang
 
 
+def _cublas_is_loaded() -> bool:
+    """True if this process has loaded cuBLAS already. Only Windows can be asked."""
+    if os.name != "nt":
+        return False
+    import ctypes
+
+    kernel32 = ctypes.WinDLL("kernel32")
+    kernel32.GetModuleHandleW.restype = ctypes.c_void_p
+    return bool(kernel32.GetModuleHandleW("cublas64_12.dll"))
+
+
+def _check_gpu(model) -> None:
+    """Transcribe a moment of silence with a model on the GPU, and raise what that raises.
+
+    CTranslate2 loads cuBLAS and cuDNN at the first transcription, not with the model. Without them
+    the first call raises and the next one never returns, so the notes must not be the first to try.
+    """
+    import numpy as np  # comes with faster-whisper
+
+    # A CUDA build of torch brings cuBLAS, too, but the describer would only import it later. The
+    # import takes seconds, so it is left out if the copy next to CTranslate2 is loaded already.
+    if not _cublas_is_loaded():
+        try:
+            import torch  # noqa: F401
+        except Exception:  # not installed, or it clashes with the copied DLLs: the GPU may work
+            pass
+
+    # A single token proves enough. Left alone, Whisper invents a whole sentence for silence.
+    segments, _ = model.transcribe(np.zeros(1600, dtype="float32"), language="en", beam_size=1,
+                                   temperature=0, max_new_tokens=1)
+    list(segments)  # the model only runs while the segments are read
+
+
 def load_model(model_name: str, device: str, compute_type: str = "auto"):
     """Load a faster-whisper model, falling back to int8 on the CPU when the GPU (or the requested
     precision) does not work. A model that does not load there either ends the run with the reason:
@@ -837,6 +876,8 @@ def load_model(model_name: str, device: str, compute_type: str = "auto"):
     for i, (dev, comp) in enumerate(attempts, 1):
         try:
             model = WhisperModel(model_name, device=dev, compute_type=comp)
+            if dev != "cpu":
+                _check_gpu(model)
             print(f"Model: {model_name} on {dev} ({comp})")
             return model
         except Exception as exc:
@@ -846,6 +887,9 @@ def load_model(model_name: str, device: str, compute_type: str = "auto"):
                 print(f"{comp} does not work on the CPU ({exc}); using int8")
             else:
                 print(f"{dev} failed ({exc}); falling back to CPU")
+                if ".dll is not found" in str(exc):  # pip does not install the CUDA libraries
+                    print(f"  To use the GPU: {_CUDA_WHEELS}, "
+                          "then whispergram --setup-cuda-windows")
 
 
 def _cache_key(engine: str, path: str, export_dir: str) -> str:
