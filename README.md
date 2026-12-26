@@ -56,22 +56,22 @@ message exports** — no flag, the format is detected for you.
 | **Voice + video notes** | Both voice messages and round video notes are transcribed inline with the text — on **both** platforms, by default |
 | **One merged file** | A single chronological `merged_chat.md`, every line tagged `[time] sender` |
 | **100% local & offline** | faster-whisper runs on your machine — no upload, no API key, no account |
-| **Lossless mapping** | Stickers, photos, animations/GIFs, documents, music, locations, polls, contacts and shared Reels appear as markers — nothing content-bearing is dropped |
+| **Lossless mapping** | Stickers, photos, animations/GIFs, documents, music, locations, polls, checklists, contacts and shared Reels appear as markers — nothing content-bearing is dropped |
 | **Handles missing media** | Notes excluded from the export are clearly marked `[not exported]`, never fed to the model |
-| **All text shapes** | Reconstructs plain, rich, and entity-based message text (links, mentions, custom emoji) |
+| **All text shapes** | Reconstructs plain, entity-based and rich message text (links, mentions, custom emoji, headings, lists, tables) |
 | **Replies, reactions & forwards** | Each line notes what it replies to (`\| reply to <author>: "…"`, Telegram), its reactions with the reactors' names (`\| reactions: 👍 x2 (…)`, both platforms), and — for a forward — the original author (`\| forwarded from <author>`, Telegram), so a forwarded voice note is never attributed to the forwarder |
 | **Instagram encoding repair** | Instagram mangles non-Latin text (mojibake); whispergram repairs it so Ukrainian/Russian and emoji read correctly, and merges paginated `message_*.json` files chronologically |
-| **Dry-run** | Preview the full merge with `--dry-run` — no model download, no GPU, instant |
+| **Dry-run** | Preview the full merge with `--dry-run` — no model download, no GPU, instant, and in a file of its own |
 | **GPU or CPU** | CUDA with automatic CPU fallback; a one-command Windows CUDA fix is built in |
 | **Auto-detect** | Finds the export JSON (any filename), the platform, and the language per file |
 | **Regular videos** | `--video-files` also transcribes ordinary video files' audio, not just round notes |
 | **Photo OCR** | `--ocr` pulls text out of photos with local Tesseract — great for screenshots |
 | **Photo/sticker/GIF descriptions** | Captioned automatically by the best installed local model — BLIP (`[describe]`) for photos, or Qwen2-VL (`[describe-hq]`) for photos + stickers + GIFs |
-| **Resumable** | Progress is cached per file — close the terminal or crash, then re-run and it continues where it left off |
+| **Resumable** | Progress is cached per file — close the terminal or crash, then re-run and it continues where it left off; notes that failed are tried again |
 | **Queue chats** | Transcribe many exports (Telegram and/or Instagram, mixed) in one command — models load once; `--out-dir` collects the results |
 | **Interactive menu (default)** | In a terminal, `whispergram` opens a picker of all your Telegram **and** Instagram chats — choose which to transcribe with a best-models preset, no flags to remember. `--no-menu` transcribes directly — and so does any action flag or a non-interactive/cron run when pointed at a single chat folder |
 | **Progress bar** | Live `done/total` + ETA per chat |
-| **Round-trip verified** | Rich synthetic exports run through the full pipeline and are diffed line-for-line; validated against real Telegram **and** Instagram exports (see below); 135 offline tests on the Python 3.9–3.13 CI matrix |
+| **Round-trip verified** | Rich synthetic exports run through the full pipeline and are diffed line-for-line; validated against real Telegram **and** Instagram exports (see below); 278 offline tests on the Python 3.9–3.14 CI matrix |
 
 ---
 
@@ -118,19 +118,20 @@ with FFmpeg bundled. The [Tesseract](https://github.com/tesseract-ocr/tesseract)
 for `--ocr` (see [Ukrainian / Russian OCR](#ukrainian--russian-ocr)).
 
 > **Upgrading from 1.6.1:** PyAV 19 (released after 1.6.1) breaks faster-whisper's audio decoding,
-> so a fresh 1.6.1 install turns every voice/video note into `[transcription failed]`. 1.6.2 pins
-> `av<19` — run `pip install -U whispergram` (pipx: `pipx upgrade whispergram`). If a run already hit
-> this, delete `.whispergram_cache.json` in that export folder, because failures are cached too.
+> so a fresh 1.6.1 install turns every voice/video note into `[transcription failed]`. Since 1.6.2
+> `av<19` is pinned — run `pip install -U whispergram` (pipx: `pipx upgrade whispergram`). If a run
+> already hit this, just run it again: since 1.6.3 failed notes are not taken from the cache.
 
 > **Where files live:** there's no config file — everything is relative to the folder you run
 > `whispergram` in, or the export folder(s) you pass. Every export folder it processes gets a
 > `.whispergram_cache.json` resume cache (`--no-cache` skips it), picker runs included; a direct run
 > also writes `merged_chat.md` there (`--out` / `--out-dir` move the transcript), while the picker
 > writes `transcripts/<chat name>.md` under the folder it scanned unless you change its "Output
-> folder" answer. Model weights (Whisper large-v3 ~3 GB, plus any caption model) download once into
-> the Hugging Face cache, `~/.cache/huggingface/hub` (`%USERPROFILE%\.cache\huggingface\hub` on
-> Windows), which the `HF_HOME` environment variable relocates; no log file is written, and a clone
-> behaves the same.
+> folder" answer. A `--dry-run` writes `merged_chat.dry-run.md` (or `<chat name>.dry-run.md`) in the
+> same place and leaves the transcript alone. Model weights (Whisper large-v3 ~3 GB, plus any caption
+> model) download once into the Hugging Face cache, `~/.cache/huggingface/hub`
+> (`%USERPROFILE%\.cache\huggingface\hub` on Windows), which the `HF_HOME` environment variable
+> relocates; no log file is written, and a clone behaves the same.
 
 ### 2. Export your chat
 
@@ -205,7 +206,7 @@ Point whispergram at a **single conversation folder** (the one that contains `me
 remember). Run it in a folder that holds your exports; it looks **recursively**, so a single chat
 folder, a parent folder full of `ChatExport_*`, or an Instagram `your_instagram_activity` root all
 work (scanning a real 260-thread inbox takes ~4 s). In a folder with no exports below it there is no
-picker — it loads the Whisper model and then finds nothing to do — so `cd` to your exports first:
+picker — it says that it found none and stops, without loading a model — so `cd` to your exports first:
 
 ```bash
 whispergram --help     # all flags
@@ -218,7 +219,7 @@ You get a picker like this:
 
 ```
 ==================================================
-  whispergram v1.6.2
+  whispergram v1.6.3
   Local, offline Telegram & Instagram transcriber
   by David Malko - github.com/davidmalko87/whispergram
 ==================================================
@@ -240,14 +241,14 @@ preset — **"Everything, best models"** is the recommended default (transcribe 
 photos/stickers/GIFs, OCR). That's the simplest way to "transcribe everything with the best models"
 without learning the flags below. (`--menu` still forces the picker, but you rarely need it.)
 
-> **Preset 1 expects a full install** — `pip install "whispergram[ocr,describe-hq]"` plus the Tesseract
-> binary. It always turns OCR on, so on a plain `pip install whispergram` it stops with
-> `OCR needs pytesseract + Pillow` (after loading the Whisper model). On a core install pick **2**
-> (voice & video only), or **3** (custom) and leave OCR at its default *no*.
+> **Preset 1 uses everything that is installed.** For captions and OCR that is
+> `pip install "whispergram[ocr,describe-hq]"` plus the Tesseract binary. On a plain
+> `pip install whispergram` it says what is missing and goes on without it: voice and video are
+> transcribed, photos stay plain `(photo)` markers.
 
 **Skip the picker and transcribe directly** — when you point it at a **single chat folder**, this
-happens **automatically when there's no terminal** (a cron job or a pipe, so scripts never block), or
-on demand:
+happens **automatically when there's no terminal** (a cron job, a pipe, or output redirected to a
+file, so scripts never block), or on demand:
 
 ```bash
 whispergram --no-menu                                           # bare direct run, with defaults
@@ -259,10 +260,9 @@ Passing any transcription flag (`--ocr`, `--lang`, `--describe-hq`, `--video-fil
 chat folder is read as "I've already chosen — just run it," so the picker doesn't open. The result is
 `merged_chat.md` in the export folder (or use `--out` / `--out-dir`, below). Run in a terminal from a
 **parent** folder, though, and the picker opens even with flags: its preset replaces `--ocr`, `--video-files`,
-`--describe-hq` and `--no-describe`, its "Output folder" answer replaces `--out-dir` (and makes `--out`
-fail at the end with a "mutually exclusive" error), while settings such as `--lang`, `--model` and
-`--device` are kept. With no terminal, a parent folder exits with a hint instead — pass the chat
-folders themselves.
+`--describe-hq` and `--no-describe`, its "Output folder" answer replaces `--out-dir` (so `--out` is
+refused right away: it names one file), while settings such as `--lang`, `--model` and `--device` are
+kept. With no terminal, a parent folder exits with a hint instead — pass the chat folders themselves.
 
 **Best quality for Instagram** (lots of photos, Reels and GIFs) — install the HQ describer and it's
 used automatically:
@@ -303,17 +303,23 @@ whispergram "ChatExport_Anastasia" "inbox/olha_15900…" "ChatExport_Work" --out
 
 Runs are **resumable**: each transcript/caption is cached to `.whispergram_cache.json` in the export
 folder as it's produced, so if you close the terminal or it crashes, just **run it again** — finished
-files are skipped and it continues where it left off. A progress bar shows `done/total` + ETA:
+files are skipped and it continues where it left off. A progress bar shows `done/total`, the ETA and
+the file it is working on:
 
 ```
- 60%|████████████        | 28/47 [02:14<01:31], audio_28.ogg
+ 60%|############        | 28/47 [02:14<01:31], audio_29.ogg
 ```
 
-If two chats share a name, the second is saved as `Work (2).md` rather than overwriting the first,
-and a folder that fails (e.g. a corrupt export) is skipped so the rest of the queue still runs.
-`--no-cache` disables the cache (a `[transcription failed]` result is cached too, so delete
-`.whispergram_cache.json` to retry those); `--out FILE` sets a custom path for a single folder (it
-can't be combined with `--out-dir`).
+If two chats of one run share a name, the second is saved as `Work (2).md` rather than overwriting the
+first (a later run into the same folder does replace files of the same name). A folder that fails
+(e.g. a corrupt export) is skipped so the rest of the queue still runs, and so is a note that cannot
+be transcribed: it shows as `[transcription failed]`, is not cached, and is tried again on the next
+run. `--no-cache` disables the cache; `--out FILE` sets a custom path for a single folder (it can't be
+combined with `--out-dir`).
+
+**In scripts and cron jobs, check the exit code:** it is `1` when a folder or even one note failed or an
+Instagram message page is damaged (the lines after the last folder say which ones), else `0`. A folder
+without a chat export is only skipped, with a line that says why.
 
 ---
 
@@ -341,12 +347,13 @@ can't be combined with `--out-dir`).
 | Round video note | `[time] sender (video-note 8s): <transcript>` |
 | Voice/video note **with caption** | `[time] sender (voice 12s): <transcript> \| caption: <text>` |
 | Voice/video not downloaded | `[time] sender (voice 12s): [not exported]` |
+| Voice/video that could not be transcribed | `[time] sender (voice 12s): [transcription failed]` — tried again on the next run |
 | Other media not downloaded | `[time] sender (file: report.pdf [not exported]): caption` |
 | Sticker | `[time] sender (sticker 😅)` |
 | Photo, `--no-describe` | `[time] sender (photo): caption` (plain marker, no captioning) |
 | Animation / GIF | `[time] sender (animation)` |
 | Document | `[time] sender (file: report.pdf): caption` |
-| Location / poll / contact | `[time] sender (location)` · `(poll)` · `(contact)` |
+| Location / poll / checklist / contact | `[time] sender (location)` · `(poll)` · `(checklist)` · `(contact)` |
 | Music / audio file | `[time] sender (audio: Artist - Title)` — transcribe with `--audio-files` |
 | Regular video file | `[time] sender (video)` — transcribe the audio with `--video-files` |
 | Instagram shared Reel/post | `[time] sender: [shared reel/post by <author>: <link>]` |
@@ -361,9 +368,10 @@ can't be combined with `--out-dir`).
 Markers can be turned off with `--no-media-markers` (voice/video notes are always transcribed).
 **Forwards, replies and reactions** are appended to a line as `| forwarded from <author>`,
 `| reply to <author>: "…"` and `| reactions: <emoji> x<count> (<authors>)` — Telegram carries all
-three (custom emoji show as `[custom]`); Instagram exports carry reactions (with the reactor's name)
-but no reply or forward reference. On a forward the line's sender is whoever forwarded it into the
-chat, and `forwarded from` names who originally wrote or recorded it (`Unknown` for a deleted account).
+three (custom emoji show as `[custom]`, paid star reactions as `[paid]`); Instagram exports carry
+reactions (with the reactor's name) but no reply or forward reference. On a forward the line's sender
+is whoever forwarded it into the chat, and `forwarded from` names who originally wrote or recorded it
+(`Unknown` for a deleted account).
 
 ---
 
@@ -460,7 +468,7 @@ itself — not from a lack of effort in the tool:
 whispergram --device cpu --model large-v3-turbo   # no GPU, fast
 whispergram --compute-type int8_float16           # fit large-v3 on a small (<=4 GB) GPU
 whispergram --lang uk                             # force a language
-whispergram --dry-run                             # preview the merge, no transcription
+whispergram --dry-run                             # preview the merge (merged_chat.dry-run.md)
 whispergram --audio-files                         # also transcribe music/long audio files (Telegram)
 whispergram --video-files                         # also transcribe regular videos' audio
 whispergram --ocr --ocr-lang ukr+rus+eng          # read text from photos (local Tesseract)
@@ -477,8 +485,8 @@ whispergram --out result.md                       # custom output path
 | `--sort` | `voice` | menu order: `voice`, `messages`, `recent` (last message), or `name` |
 | `--device` | `cuda` | `cuda` or `cpu`; auto-falls back to CPU if the GPU fails |
 | `--model` | `large-v3` | try `large-v3-turbo` or `medium` if CPU is slow |
-| `--compute-type` | `auto` | `auto`, `float16`, `int8_float16`, `int8`, `float32`. `auto` = int8 on CPU, float16 on GPU (auto **int8_float16 on low-VRAM GPUs** so large-v3 fits). Use `int8_float16` if a GPU run hangs at `0%` on a ≤4 GB card |
-| `--lang` | auto | force a code like `uk`, `ru`, `en` if auto-detect mislabels |
+| `--compute-type` | `auto` | `auto`, `float16`, `int8_float16`, `int8`, `float32` or another CTranslate2 type. `auto` = int8 on CPU, float16 on GPU (auto **int8_float16 on low-VRAM GPUs** so large-v3 fits). Use `int8_float16` if a GPU run hangs at `0%` on a ≤4 GB card |
+| `--lang` | auto | force a code like `uk`, `ru`, `en` if auto-detect mislabels; an unknown code (`ua` instead of `uk`) is refused before the model loads |
 | `--batch-size` | 0 | `N`>1 batches segments for a big **GPU** speedup; 0 = sequential (best quality) |
 | `--out` | `merged_chat.md` | output file for a **single** folder (mutually exclusive with `--out-dir`) |
 | `--out-dir` | off | collect each queued folder's transcript here as `<chat name>.md` |
@@ -492,8 +500,8 @@ whispergram --out result.md                       # custom output path
 | `--describe-hq` | auto | force the high-quality describer (Qwen2-VL) + sticker/GIF captions; used automatically when `[describe-hq]` is installed |
 | `--offline` | off | use only cached models (download them once without it first); make zero network calls |
 | `--no-media-markers` | off | omit `(sticker)` / `(photo)` / `(file)` markers |
-| `--dry-run` | off | map the chat without loading a model or transcribing |
-| `--setup-cuda-windows` | — | copy CUDA DLLs next to ctranslate2, then exit (Windows GPU fix) |
+| `--dry-run` | off | map the chat without loading a model or transcribing; writes `merged_chat.dry-run.md`, never over a finished transcript |
+| `--setup-cuda-windows` | — | copy CUDA DLLs next to ctranslate2, then exit (Windows GPU fix); exits with `1` if there was nothing to copy or a copy failed |
 
 ---
 
@@ -661,7 +669,7 @@ Instagram, which has no built-in transcription at all.
 ```
 whispergram/
 ├── whispergram.py             # The tool: text reconstruction, mapping, transcription, CLI
-├── requirements.txt           # Runtime deps for a clone (faster-whisper, tqdm)
+├── requirements.txt           # Runtime deps for a clone (faster-whisper, av, tqdm)
 ├── pyproject.toml             # Packaging + ruff + pytest configuration
 ├── CHANGELOG.md
 ├── CONTRIBUTING.md
@@ -671,15 +679,15 @@ whispergram/
 │
 ├── .github/
 │   ├── workflows/
-│   │   ├── ci.yml             # ruff + pytest on Python 3.9–3.13 (no transcription deps)
-│   │   └── publish.yml        # tag v* → verify version → build → PyPI (trusted publishing)
+│   │   ├── ci.yml             # ruff + pytest on Python 3.9–3.14 (no transcription deps)
+│   │   └── publish.yml        # tag v* → verify versions → build → PyPI (trusted publishing)
 │   ├── ISSUE_TEMPLATE/
 │   ├── PULL_REQUEST_TEMPLATE.md
 │   └── dependabot.yml
 │
 └── tests/
     ├── __init__.py
-    ├── test_whispergram.py    # 135 offline tests — no model download or GPU required
+    ├── test_whispergram.py    # 278 offline tests — no model download or GPU required
     └── fixtures/
         └── sample_export/
             └── result.json    # synthetic export (safe to commit; used by tests + CI)
@@ -710,7 +718,7 @@ sensitive as the audio. Two rules:
 ## Requirements
 
 - Python **3.9+**
-- [`faster-whisper`](https://pypi.org/project/faster-whisper/) >= 1.0 and `tqdm` — installed automatically by `pip install whispergram` (from a clone: `pip install -r requirements.txt`). No system ffmpeg is needed; faster-whisper decodes audio with PyAV's bundled FFmpeg
+- [`faster-whisper`](https://pypi.org/project/faster-whisper/) >= 1.1 and `tqdm` — installed automatically by `pip install whispergram` (from a clone: `pip install -r requirements.txt`). No system ffmpeg is needed; faster-whisper decodes audio with PyAV's bundled FFmpeg
 - For NVIDIA GPU on Windows: `nvidia-cublas-cu12`, `nvidia-cudnn-cu12`, `ctranslate2>=4.5`
 - For `--ocr` (optional): the [Tesseract](https://github.com/tesseract-ocr/tesseract) binary on your PATH (with language packs, e.g. `ukr`, `rus`) plus `pip install "whispergram[ocr]"`
 - For photo descriptions (optional): `pip install "whispergram[describe]"` (transformers + torch — prebuilt wheels, no compiler; uses your GPU if present). Captioning is then automatic; the ~1.9 GB BLIP-large model downloads once on the first photo, then runs locally from the cache. Use `--describe-model Salesforce/blip-image-captioning-base` for a lighter model, or `--no-describe` to turn it off

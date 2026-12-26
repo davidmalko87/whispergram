@@ -12,7 +12,7 @@ pytest -q
 
 You do **not** need faster-whisper, ffmpeg, or a GPU to run the test suite — the mapping logic
 is pure and the transcriber is injected as a fake in tests. Install `-r requirements.txt` only
-when you want to actually transcribe audio.
+when you want to actually transcribe audio, or `pip install -e ".[dev]"` for both at once.
 
 ## Privacy rule for contributors
 
@@ -55,7 +55,7 @@ All three must be updated together in the same commit as the change that warrant
 3. Create a GitHub Release with tag `vX.Y.Z` (the leading `v` matters), titled `vX.Y.Z`, with
    the new `CHANGELOG.md` section as the body.
 4. Pushing the `vX.Y.Z` tag (creating the GitHub Release does this) triggers
-   `.github/workflows/publish.yml`, which verifies the tag matches `__version__`, then builds and
-   uploads to PyPI via trusted publishing. Any pushed `v*` tag publishes — a draft or pre-release
-   doesn't stop it once the tag exists — so only push a `v` tag for a real release, and don't skip
-   the `v`.
+   `.github/workflows/publish.yml`, which verifies the tag matches `__version__` and the version in
+   `pyproject.toml`, then builds and uploads to PyPI via trusted publishing. Any pushed `v*` tag
+   publishes — a draft or pre-release doesn't stop it once the tag exists — so only push a `v` tag
+   for a real release, and don't skip the `v`.

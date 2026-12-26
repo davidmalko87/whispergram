@@ -7,6 +7,59 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [1.6.3] - 2026-12-26
+
+### Fixed
+- **A failed note is no longer reported as transcribed.** It is counted as `failed`, the folder's
+  line starts with `PARTIAL` instead of `OK`, the end of the run names the folder, and the **exit
+  code is 1**. The rest of the queue still runs.
+- **Failed notes are tried again on the next run.** `[transcription failed]` is not cached any more,
+  and markers cached by older versions are ignored. Just run the same command again; there is no
+  need to delete `.whispergram_cache.json`.
+- A video without a sound track shows `[no speech]` instead of `[transcription failed]`.
+- **`--dry-run` no longer overwrites a finished transcript.** The preview goes to its own file:
+  `merged_chat.dry-run.md`, or `<chat name>.dry-run.md` with `--out-dir`. `--out FILE` is still used
+  as given, unless that file holds something other than a preview.
+- **Telegram messages with headings, lists or tables are no longer dropped.** Current Telegram
+  Desktop exports them in a new form (`rich_message`). Checklists, giveaways and paid media now get a
+  marker such as `(checklist)`, paid reactions show as `[paid]`.
+- Replies: a reply into another chat no longer quotes an unrelated message, and messages in a forum
+  topic are no longer all marked as a reply to `Unknown`.
+- Export folders with `[` or `]` in their path are found.
+- A JSON file that is not a single chat (a full account export, a stray `package.json`) is skipped
+  with the reason instead of becoming an empty transcript, and the chat is found when other JSON
+  files lie next to it. Without any chat to work on, the Whisper model is not loaded.
+- Instagram: a damaged `message_N.json` is reported (exit code 1) instead of silently missing from
+  the transcript, and messages of the same moment keep their order.
+- Photos: text read with `--ocr` alone no longer comes back as a caption in a later run. When only the
+  caption or only the text of a photo failed, the next run does that half again and keeps the other
+  one. Such results in an older cache are read once more.
+- `--lang` is checked before the model loads: `UK` works, `ua` stops with the list of codes. A typo in
+  `--compute-type` is refused.
+- A model that cannot be loaded ends the run with the reason, not with a traceback or a wrong "cpu
+  failed; falling back to CPU".
+- Picker: a quoted output path works, an unusable one or an unknown preset is asked again, and the
+  recommended preset goes on without OCR when `whispergram[ocr]` is not installed. `1 3` selects the
+  chats 1 and 3, not 13, and a character such as `²` no longer ends in a traceback. `--out` together
+  with the picker is refused before the questions, not after them.
+- `whispergram > run.log` (or `> NUL`) no longer waits for answers to prompts nobody can see: the
+  picker opens by itself only when the output goes to the terminal too (`--menu` still forces it).
+- The progress bar counts finished files, so it no longer stands at 100% during the last one. It is
+  plain ASCII now.
+- The resume cache says when it cannot be written; a damaged one is kept as
+  `.whispergram_cache.json.bad`, and one that cannot be read is not overwritten.
+- A full disk or a crash while saving no longer destroys the previous transcript, and an output folder
+  that cannot be created is reported before the transcription starts.
+- `--setup-cuda-windows` exits with 1 and says what to do when it found or copied nothing.
+- Describing a long GIF no longer needs gigabytes of memory.
+
+### Changed
+- Needs `faster-whisper>=1.1`, the first version with what `--batch-size` uses.
+- CI also runs on Python 3.14. New `dev` extra with the test tools; building from source needs
+  `setuptools>=77.0.3`.
+
+---
+
 ## [1.6.2] - 2026-10-18
 
 ### Fixed

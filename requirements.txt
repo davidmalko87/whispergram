@@ -1,4 +1,4 @@
-faster-whisper>=1.0
+faster-whisper>=1.1
 av>=11,<19
 tqdm>=4
 # No system ffmpeg needed: faster-whisper decodes audio with PyAV, which bundles FFmpeg.

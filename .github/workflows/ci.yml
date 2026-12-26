@@ -9,11 +9,12 @@ on:
 jobs:
   test:
     name: Lint & test (Python ${{ matrix.python-version }})
-    runs-on: ubuntu-latest
+    # The images after Ubuntu 24.04 have no Python 3.9 any more.
+    runs-on: ${{ matrix.python-version == '3.9' && 'ubuntu-24.04' || 'ubuntu-latest' }}
 
     strategy:
       matrix:
-        python-version: ["3.9", "3.10", "3.11", "3.12", "3.13"]
+        python-version: ["3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]
 
     steps:
       - uses: actions/checkout@v7
