@@ -737,6 +737,14 @@ See [CHANGELOG.md](https://github.com/davidmalko87/whispergram/blob/master/CHANG
 See [CONTRIBUTING.md](https://github.com/davidmalko87/whispergram/blob/master/CONTRIBUTING.md) for the development setup, the privacy rule, and the
 versioning / release policy.
 
+## Contributors
+
+Thanks to everyone who makes this tool better with code, bug reports and ideas:
+
+- [@iteux](https://github.com/iteux): forwarded messages name their original author ([#32](https://github.com/davidmalko87/whispergram/issues/32))
+
+Found a bug or have an idea? [Open an issue](https://github.com/davidmalko87/whispergram/issues/new/choose).
+
 ## License
 
 [MIT](https://github.com/davidmalko87/whispergram/blob/master/LICENSE)
