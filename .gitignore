@@ -15,7 +15,7 @@ merged_*.md
 *_chat.md
 *.transcript.md
 transcripts/
-.whispergram_cache.json
+.whispergram_cache.json*
 # Saved Claude Code session transcripts (may contain pasted private chat content)
 whispergram-session*.md
 *-session-*.md
