@@ -1,5 +1,7 @@
 faster-whisper>=1.1
+ctranslate2>=4.6.3
 av>=11,<19
 tqdm>=4
 # No system ffmpeg needed: faster-whisper decodes audio with PyAV, which bundles FFmpeg.
-# For NVIDIA GPU on Windows, also: pip install nvidia-cublas-cu12 nvidia-cudnn-cu12 "ctranslate2>=4.5"
+# For NVIDIA GPU on Windows, also: pip install nvidia-cublas-cu12 nvidia-cudnn-cu12, then
+# python whispergram.py --setup-cuda-windows

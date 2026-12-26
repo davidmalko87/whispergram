@@ -7,6 +7,26 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [1.6.4] - 2026-12-26
+
+### Fixed
+- **Windows with an NVIDIA GPU: a plain install no longer hangs at the second voice note.**
+  `pip install whispergram` does not bring NVIDIA's CUDA libraries. Without them the model still
+  loaded, the first note failed with `Library cublas64_12.dll is not found or cannot be loaded`, and
+  the second one never came back, not even with Ctrl+C. Now the GPU has to transcribe a moment of
+  silence before the first note. If that fails, the run says why and transcribes on the CPU. On a
+  working GPU this takes less than a second. The fallback needs CTranslate2 4.6.3 or newer, so
+  that is the oldest version whispergram accepts now, and an upgrade brings it.
+- When the CUDA libraries are missing, the message also names the two commands for a working GPU:
+  `pip install nvidia-cublas-cu12 nvidia-cudnn-cu12`, then `whispergram --setup-cuda-windows`. The
+  README now lists the second one as a fixed step, because CTranslate2 does not find the libraries
+  without it.
+- **`--setup-cuda-windows` reported a failure although it had worked** (`Could not copy
+  cudnn64_9.dll`, exit code 1). It had locked that file itself, and a second try could not copy any
+  file. It now ends with 0, also when it is repeated.
+
+---
+
 ## [1.6.3] - 2026-12-26
 
 ### Fixed
